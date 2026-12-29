@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../ai_service.dart';
 import '../models.dart';
 import '../widgets/brand_widgets.dart';
 
@@ -77,17 +78,67 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   final _emailCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
+  final _geminiKeyCtrl = TextEditingController();
 
   @override
   void initState() {
     super.initState();
     _emailCtrl.text = widget.authEmail;
+    _loadGeminiKey();
+  }
+
+  Future<void> _loadGeminiKey() async {
+    final saved = await AiService.loadApiKey();
+    if (mounted && saved.isNotEmpty) {
+      setState(() => _geminiKeyCtrl.text = saved);
+    }
+  }
+
+  void _showGeminiGuideDialog() {
+    showDialog(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: widget.isArabic ? TextDirection.rtl : TextDirection.ltr,
+        child: AlertDialog(
+          title: Text(t('كيف تحصل على مفتاح Gemini المجاني؟', 'How to get a free Gemini key?')),
+          content: Text(
+            t(
+              '1. افتح رابط Google AI Studio:\n   aistudio.google.com/apikey\n\n'
+              '2. سجّل دخولك بحساب Google الخاص بك.\n\n'
+              '3. اضغط على زر "Create API Key" ثم انسخ المفتاح.\n\n'
+              '4. الصق المفتاح هنا واضغط "حفظ المفتاح".\n\n'
+              'المفتاح مجاني تماماً ويعمل مباشرة عبر الإنترنت مع نموذج Gemini 2.5 Flash.',
+              '1. Open aistudio.google.com/apikey\n'
+              '2. Sign in with your Google account.\n'
+              '3. Click "Create API Key" and copy it.\n'
+              '4. Paste it here and tap Save.',
+            ),
+            style: const TextStyle(fontSize: 13, height: 1.55),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(t('إغلاق', 'Close')),
+            ),
+            ElevatedButton.icon(
+              onPressed: () {
+                Navigator.pop(ctx);
+                _launch(context, 'https://aistudio.google.com/apikey');
+              },
+              icon: const Icon(Icons.open_in_new_rounded, size: 18),
+              label: Text(t('فتح الموقع', 'Open Site')),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
   void dispose() {
     _emailCtrl.dispose();
     _passwordCtrl.dispose();
+    _geminiKeyCtrl.dispose();
     super.dispose();
   }
 
@@ -358,6 +409,89 @@ class _SettingsScreenState extends State<SettingsScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 90),
         children: [
+          // Google Gemini API Key Card
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.key_rounded, color: AppColors.primary),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          t(
+                            'مفتاح الذكاء الاصطناعي الحقيقي (Google Gemini API Key)',
+                            'Google Gemini API Key',
+                          ),
+                          style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    t(
+                      'أدخل مفتاح Gemini المجاني لتفعيل المساعد الذكي وحاسبة السعرات الحقيقية (Gemini 2.5 Flash).',
+                      'Enter your free Gemini API key to enable live Gemini 2.5 Flash AI.',
+                    ),
+                    style: const TextStyle(fontSize: 12, color: Colors.grey),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _geminiKeyCtrl,
+                    obscureText: true,
+                    decoration: InputDecoration(
+                      labelText: t('مفتاح Gemini API', 'Gemini API Key'),
+                      hintText: 'AIza...',
+                      prefixIcon: const Icon(Icons.vpn_key_rounded),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.primary,
+                            foregroundColor: Colors.white,
+                          ),
+                          onPressed: () async {
+                            final key = _geminiKeyCtrl.text.trim();
+                            await AiService.saveApiKey(key);
+                            if (!context.mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  key.isEmpty
+                                      ? t('تم مسح المفتاح', 'Key cleared')
+                                      : t('تم حفظ مفتاح Google Gemini بنجاح ✓', 'Gemini API key saved ✓'),
+                                ),
+                              ),
+                            );
+                          },
+                          icon: const Icon(Icons.save_rounded, size: 18),
+                          label: Text(t('حفظ المفتاح', 'Save Key')),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      OutlinedButton.icon(
+                        onPressed: _showGeminiGuideDialog,
+                        icon: const Icon(Icons.help_outline_rounded, size: 18),
+                        label: Text(t('كيف أحصل عليه؟', 'Get Free Key')),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+
           // Backup & Restore Card (النسخ الاحتياطي المحلي)
           Card(
             child: Padding(

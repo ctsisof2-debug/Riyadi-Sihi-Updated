@@ -24,17 +24,22 @@ class AiFoodResult {
 
 class AiService {
   static const String _envGeminiKey = String.fromEnvironment('GEMINI_API_KEY');
-  static const String _prefsGeminiKey = 'gemini_api_key';
-  static const String _geminiModel = 'gemini-2.0-flash';
+  static const String prefsGeminiKey = 'gemini_api_key';
+  static const String _geminiModel = 'gemini-2.5-flash';
 
-  static Future<String> _getGeminiKey() async {
+  static Future<String> loadApiKey() async {
     if (_envGeminiKey.trim().isNotEmpty) return _envGeminiKey.trim();
     try {
       final prefs = await SharedPreferences.getInstance();
-      return (prefs.getString(_prefsGeminiKey) ?? '').trim();
+      return (prefs.getString(prefsGeminiKey) ?? '').trim();
     } catch (_) {
       return '';
     }
+  }
+
+  static Future<void> saveApiKey(String key) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(prefsGeminiKey, key.trim());
   }
 
   /// Strips markdown asterisks, stray backticks, and extra formatting.
@@ -49,15 +54,16 @@ class AiService {
         .trim();
   }
 
-  /// Direct online call to official Google Gemini API (gemini-2.0-flash) with systemInstruction.
+  /// Direct online call to official Google Gemini 2.5 Flash API.
   static Future<String?> _callGemini({
     required String prompt,
     required String systemInstruction,
     double temperature = 0.4,
     bool jsonOutput = false,
   }) async {
-    final key = await _getGeminiKey();
+    final key = await loadApiKey();
     if (key.isEmpty) return null;
+
     try {
       final uri = Uri.parse(
         'https://generativelanguage.googleapis.com/v1beta/models/$_geminiModel:generateContent?key=$key',
@@ -75,7 +81,7 @@ class AiService {
             uri,
             headers: const {'Content-Type': 'application/json'},
             body: jsonEncode({
-              'system_instruction': {
+              'systemInstruction': {
                 'parts': [
                   {'text': systemInstruction}
                 ]
@@ -91,7 +97,7 @@ class AiService {
               'generationConfig': generationConfig,
             }),
           )
-          .timeout(const Duration(seconds: 20));
+          .timeout(const Duration(seconds: 25));
 
       if (res.statusCode == 200) {
         final data =
@@ -107,49 +113,24 @@ class AiService {
     return null;
   }
 
-  /// Secondary online fallback (only used if no Gemini API key is configured).
-  static Future<String?> _callOnlineFallback(
-    String prompt, {
-    required String systemInstruction,
-    bool jsonMode = false,
-  }) async {
-    try {
-      final combined = '$systemInstruction\n\n$prompt';
-      final suffix = jsonMode ? '?json=true' : '';
-      final uri = Uri.parse(
-        'https://text.pollinations.ai/${Uri.encodeComponent(combined)}$suffix',
-      );
-      final res = await http.get(uri).timeout(const Duration(seconds: 20));
-      if (res.statusCode == 200) {
-        final text = utf8.decode(res.bodyBytes).trim();
-        if (text.isNotEmpty) return text;
-      }
-    } catch (_) {}
-    return null;
-  }
-
   static const String _nutritionSystemInstruction = '''
-أنت أخصائي تغذية سريري عربي خبير، تفهم المستخدم على فطرته وعفويته وبلهجته العراقية والعربية الطبيعية تماماً (مثل: "بيضة سلق وصمونة وشوربة عدس جفجير ونص"، "تمن ومرگة فاصوليا ماعون"، "استكان شاي"، "خاشوكة لبن").
+أنت أخصائي تغذية سريري عربي خبير، تفهم المستخدم على فطرته وعفويته وبلهجته العراقية والعربية الطبيعية تماماً (مثل: "بيضة سلق وصمونة وشوربة عدس جفجير ونص"، "تمن ومرگة فاصوليا وقطعة بصل وكاسة لبن"، "استكان شاي"، "خاشوكة لبن").
 
 قواعد صارمة جداً:
-1. مبدأ الفطرة والعفوية: لا تطلب من المستخدم أبداً كتابة غرامات أو أوزان رسمية. قدّر الكميات الشعبية بدقة علمية عالية بالملي (مثال: صمونة عراقية ≈ 75-90غ، جفجير شوربة/مرقة ≈ 150-180مل، ماعون تمن متوسط ≈ 180-200غ مطبوخ، خاشوكة أكل ≈ 15غ، استكان شاي بدون سكر ≈ 2 سعرة، مع ملعقة سكر ≈ 20 سعرة).
-2. التطابق الرياضي 100%: أرجع قائمة المكونات في حقل "items" حيث لكل مكون اسم وكمية مقدرة وسعراته (calories) والبروتين (protein) والكارب (carbs) والدهون (fat). ويجب أن يكون إجمالي السعرات في "calories" مساوياً بالضبط لمجموع أرقام calories داخل "items" دون أي فرق إطلاقاً.
-3. أرجع JSON فقط دون أي نص خارجي بهذا الشكل:
+1. لا تطلب من المستخدم أبداً كتابة غرامات أو أوزان رسمية. قدّر الكميات الشعبية بدقة علمية عالية.
+2. أرجع JSON فقط دون أي نص خارجي بهذا الشكل الدقيق:
 {
-  "name": "اسم مختصر وطبيعي للوجبة بالعربية",
+  "mealName": "اسم مختصر وطبيعي للوجبة بالعربية",
   "items": [
-    {"item": "اسم المكون مع الكمية التقديرية", "calories": 100, "protein": 5, "carbs": 12, "fat": 3}
+    {"name": "اسم المكون مع الكمية التقديرية", "calories": 100, "protein": 5, "carbs": 12, "fats": 3}
   ],
-  "calories": 100,
-  "protein": 5,
-  "carbs": 12,
-  "fat": 3,
   "tip": "ملاحظة صحية لطيفة ومختصرة بروح طبيعية"
 }
 ''';
 
-  /// Live online clinical calorie & macro analysis across natural Arabic/Iraqi dialects.
-  /// Mathematically guarantees total calories == sum of itemized breakdown.
+  /// Live online clinical calorie & macro analysis via Gemini 2.5 Flash.
+  /// Sums total calories/protein/carbs/fats in Dart from the returned items array
+  /// so totalCalories == sum(items.calories) is mathematically guaranteed 100%.
   static Future<AiFoodResult> analyzeMealOnline(String query) async {
     final cleanQuery = query.trim();
     if (cleanQuery.isEmpty) {
@@ -159,24 +140,32 @@ class AiService {
         protein: 0,
         carbs: 0,
         fat: 0,
-        breakdown: 'اكتب اللي أكلته بطريقتك العفوية (مثلاً: بيضة سلق وصمونة وشوربة عدس جفجير ونص).',
+        breakdown:
+            'اكتب اللي أكلته بطريقتك العفوية (مثلاً: بيضة سلق وصمونة وشوربة عدس جفجير ونص).',
         fromInternet: false,
       );
     }
 
-    final prompt = 'الوجبة كما كتبها المستخدم بعفوية: $cleanQuery';
+    final key = await loadApiKey();
+    if (key.isEmpty) {
+      return AiFoodResult(
+        name: cleanQuery,
+        calories: 0,
+        protein: 0,
+        carbs: 0,
+        fat: 0,
+        breakdown:
+            '⚠️ لم يتم إضافة مفتاح Google Gemini API بعد.\nاذهب إلى شاشة الإعدادات → بطاقة "مفتاح الذكاء الاصطناعي الحقيقي (Google Gemini API Key)" وأضف مفتاحك المجاني من aistudio.google.com/apikey.',
+        fromInternet: false,
+      );
+    }
 
     final raw = await _callGemini(
-          prompt: prompt,
-          systemInstruction: _nutritionSystemInstruction,
-          temperature: 0.15,
-          jsonOutput: true,
-        ) ??
-        await _callOnlineFallback(
-          prompt,
-          systemInstruction: _nutritionSystemInstruction,
-          jsonMode: true,
-        );
+      prompt: 'الوجبة كما كتبها المستخدم بعفوية: $cleanQuery',
+      systemInstruction: _nutritionSystemInstruction,
+      temperature: 0.15,
+      jsonOutput: true,
+    );
 
     if (raw != null) {
       try {
@@ -187,63 +176,49 @@ class AiService {
               jsonDecode(raw.substring(start, end + 1)) as Map<String, dynamic>;
 
           final itemsList = (data['items'] as List?) ?? const [];
-          int sumCal = 0;
-          int sumP = 0;
-          int sumC = 0;
-          int sumF = 0;
+          int totalCalories = 0;
+          int totalProtein = 0;
+          int totalCarbs = 0;
+          int totalFats = 0;
           final lines = <String>[];
 
           for (final entry in itemsList) {
             if (entry is Map) {
-              final itemName = (entry['item'] ?? '').toString().trim();
+              final itemName = (entry['name'] ?? entry['item'] ?? '').toString().trim();
               final ic = ((entry['calories'] as num?)?.round() ?? 0).clamp(0, 3500);
               final ip = ((entry['protein'] as num?)?.round() ?? 0).clamp(0, 300);
               final icb = ((entry['carbs'] as num?)?.round() ?? 0).clamp(0, 500);
-              final ift = ((entry['fat'] as num?)?.round() ?? 0).clamp(0, 250);
+              final ift = (((entry['fats'] ?? entry['fat']) as num?)?.round() ?? 0).clamp(0, 250);
               if (itemName.isNotEmpty && ic > 0) {
-                sumCal += ic;
-                sumP += ip;
-                sumC += icb;
-                sumF += ift;
+                totalCalories += ic;
+                totalProtein += ip;
+                totalCarbs += icb;
+                totalFats += ift;
                 lines.add('• $itemName: $ic سعرة (بروتين ${ip}غ، كارب ${icb}غ، دهون ${ift}غ)');
               }
             }
           }
 
-          // Guarantee 100% exact match between total and itemized sum!
-          final finalCal = sumCal > 0
-              ? sumCal
-              : ((data['calories'] as num?)?.round() ?? 0).clamp(0, 3500);
-          final finalP = sumP > 0
-              ? sumP
-              : ((data['protein'] as num?)?.round() ?? 0).clamp(0, 300);
-          final finalC = sumC > 0
-              ? sumC
-              : ((data['carbs'] as num?)?.round() ?? 0).clamp(0, 500);
-          final finalF = sumF > 0
-              ? sumF
-              : ((data['fat'] as num?)?.round() ?? 0).clamp(0, 250);
-
-          if (finalCal > 0) {
+          if (totalCalories > 0) {
             final tip = (data['tip'] ?? '').toString().trim();
             final buffer = StringBuffer();
-            if (lines.isNotEmpty) {
-              buffer.writeln('تفصيل السعرات (المجموع مطابق 100%):');
-              for (final l in lines) {
-                buffer.writeln(l);
-              }
-              buffer.writeln('المجموع الكلي: $finalCal سعرة');
+            buffer.writeln('تفصيل السعرات من Gemini 2.5 Flash (المجموع مطابق 100%):');
+            for (final l in lines) {
+              buffer.writeln(l);
             }
+            buffer.writeln('المجموع الكلي: $totalCalories سعرة');
             if (tip.isNotEmpty) {
-              if (buffer.isNotEmpty) buffer.writeln();
+              buffer.writeln();
               buffer.write(tip);
             }
             return AiFoodResult(
-              name: _cleanArabicText((data['name'] ?? cleanQuery).toString()),
-              calories: finalCal,
-              protein: finalP,
-              carbs: finalC,
-              fat: finalF,
+              name: _cleanArabicText(
+                (data['mealName'] ?? data['name'] ?? cleanQuery).toString(),
+              ),
+              calories: totalCalories,
+              protein: totalProtein,
+              carbs: totalCarbs,
+              fat: totalFats,
               breakdown: _cleanArabicText(buffer.toString()),
               fromInternet: true,
             );
@@ -252,7 +227,6 @@ class AiService {
       } catch (_) {}
     }
 
-    // Clear offline/error alert instead of silent fake numbers!
     return AiFoodResult(
       name: cleanQuery,
       calories: 0,
@@ -260,7 +234,7 @@ class AiService {
       carbs: 0,
       fat: 0,
       breakdown:
-          '⚠️ تعذّر الاتصال بخدمة الذكاء الاصطناعي عبر الإنترنت حالياً.\nتأكد من اتصال الإنترنت وحاول مرة أخرى، ولن نعرض لك أي أرقام وهمية.',
+          '⚠️ تعذّر الاتصال بمحرك Google Gemini 2.5 Flash حالياً.\nتأكد من اتصال الإنترنت وصحة مفتاح API في الإعدادات وحاول مرة أخرى.',
       fromInternet: false,
     );
   }
@@ -305,34 +279,40 @@ class AiService {
     return null;
   }
 
-  static const String _coachSystemInstruction = '''
-أنت كابتن لياقة وأخصائي تغذية بشري ودود وذكي في تطبيق "برنامج رياضي صحي" (تصميم وتطوير م. هيثم طاهر حبيب).
-تفاعل مع المستخدم بروح بشرية طبيعية ومرنة، وافهمه على فطرته وعفويته وبلهجته الطبيعية (سواء عراقية أو عربية عامة) دون تكلف أو ردود آلية جامدة أو مكررة.
-لا تطلب منه أبداً كتابة غرامات أو أرقام رسمية إذا حكى بعفوية (مثل صمونة، جفجير، استكان، ماعون، خاشوكة).
-تجنب رموز النجمات وعلامات الماركداون المبعثرة، واجعل جوابك مرتباً وسهلاً للقراءة وواقعياً ومفيداً جداً حسب بيانات المستخدم وسياق كلامه.
-''';
-
-  /// Live online AI Coach with natural human-like Arabic/Iraqi interaction.
+  /// Live online AI Coach via Google Gemini 2.5 Flash with full user context in systemInstruction.
   static Future<String> askCoach({
     required String prompt,
     required String contextSummary,
   }) async {
-    final fullPrompt =
-        'بيانات المستخدم الحالية: $contextSummary\nكلام المستخدم: $prompt';
+    final key = await loadApiKey();
+    if (key.isEmpty) {
+      return '⚠️ لم يتم إضافة مفتاح Google Gemini API بعد.\n'
+          'افتح الإعدادات → بطاقة "مفتاح الذكاء الاصطناعي الحقيقي (Google Gemini API Key)"، '
+          'وأدخل مفتاحك المجاني من aistudio.google.com/apikey لتفعيل المساعد الذكي الحقيقي.';
+    }
+
+    final systemInstruction = '''
+أنت كابتن لياقة وأخصائي تغذية بشري ذكي وودود في تطبيق "برنامج رياضي صحي" (تصميم وتطوير م. هيثم طاهر حبيب).
+البيانات الحية للمستخدم الآن:
+$contextSummary
+
+قواعد أسلوبك:
+1. رد بأسلوب بشري ذكي، طبيعي، متفاعل، ومرن — تماماً مثل مساعد Google الذكي.
+2. افهم كل اللهجات العربية وخاصة اللهجة العراقية على الفطرة والعفوية (صمونة، جفجير، استكان، ماعون، خاشوكة) ولا تطلب من المستخدم غرامات أو أرقام رسمية.
+3. ناقش المستخدم وحلل وجباته وتمارينه بعمق وعلمية بناءً على بياناته الحية أعلاه.
+4. لا تستخدم قوالب آلية مكررة أبداً، وتجنب رموز النجمات وعلامات الماركداون المبعثرة.
+''';
 
     final live = await _callGemini(
-          prompt: fullPrompt,
-          systemInstruction: _coachSystemInstruction,
-          temperature: 0.7,
-        ) ??
-        await _callOnlineFallback(
-          fullPrompt,
-          systemInstruction: _coachSystemInstruction,
-        );
+      prompt: prompt,
+      systemInstruction: systemInstruction,
+      temperature: 0.7,
+    );
 
     if (live != null && live.trim().isNotEmpty) {
       return _cleanArabicText(live);
     }
-    return '⚠️ تعذّر الاتصال بالمساعد الذكي حالياً بسبب انقطاع الإنترنت أو تعذّر الوصول للخدمة.\nتأكد من اتصال الإنترنت وحاول مرة ثانية.';
+    return '⚠️ تعذّر الاتصال بمحرك Google Gemini 2.5 Flash حالياً.\n'
+        'تأكد من اتصال الإنترنت وصحة مفتاح API في الإعدادات وحاول مرة أخرى.';
   }
 }
