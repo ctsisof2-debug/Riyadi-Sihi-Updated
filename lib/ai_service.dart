@@ -31,7 +31,8 @@ class AiService {
 
   /// Set your deployed Cloudflare Worker URL here (e.g. https://riyadi-sihi-ai.yourname.workers.dev)
   /// so every user gets live Gemini 2.5 Flash immediately with ZERO API key setup.
-  static const String defaultProxyUrl = '';
+  static const String defaultProxyUrl =
+      'https://nameless-surf-f8b6.cts-isof2.workers.dev';
 
   static Future<String> loadProxyUrl() async {
     if (_envProxyUrl.trim().isNotEmpty) return _envProxyUrl.trim();
