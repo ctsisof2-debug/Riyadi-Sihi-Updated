@@ -1,9 +1,6 @@
 // Cloudflare Worker Proxy for Riyadi Sihi (برنامج رياضي صحي)
-// 1. Deploy this code at https://workers.cloudflare.com (Free plan).
-// 2. In Worker Settings -> Variables and Secrets, add a Secret named:
-//    GEMINI_API_KEY = <your free Google AI Studio key from aistudio.google.com/apikey>
-// 3. Copy your Worker URL (e.g. https://riyadi-sihi-ai.yourname.workers.dev)
-//    and send it to the app so all users get Gemini 2.5 Flash with zero setup!
+// Tries gemini-2.0-flash first, and automatically falls back to gemini-1.5-flash.
+// In Worker Settings -> Variables and Secrets, add Secret: GEMINI_API_KEY
 
 export default {
   async fetch(request, env) {
@@ -46,39 +43,49 @@ export default {
         generationConfig.responseMimeType = "application/json";
       }
 
-      const geminiUrl =
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${env.GEMINI_API_KEY}`;
-
-      const geminiRes = await fetch(geminiUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          systemInstruction: {
-            parts: [{ text: systemInstruction }],
+      const payload = {
+        systemInstruction: {
+          parts: [{ text: systemInstruction }],
+        },
+        contents: [
+          {
+            role: "user",
+            parts: [{ text: prompt }],
           },
-          contents: [
-            {
-              role: "user",
-              parts: [{ text: prompt }],
-            },
-          ],
-          generationConfig,
-        }),
-      });
+        ],
+        generationConfig,
+      };
 
-      const data = await geminiRes.json();
-      if (!geminiRes.ok) {
-        return new Response(JSON.stringify({ error: data }), {
-          status: geminiRes.status,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
+      const models = ["gemini-2.0-flash", "gemini-1.5-flash"];
+      let lastStatus = 500;
+      let lastError = null;
+
+      for (const model of models) {
+        const geminiUrl =
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${env.GEMINI_API_KEY}`;
+
+        const geminiRes = await fetch(geminiUrl, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
         });
+
+        const data = await geminiRes.json();
+        if (geminiRes.ok) {
+          const text =
+            data?.candidates?.[0]?.content?.parts?.[0]?.text?.toString()?.trim() || "";
+          return new Response(JSON.stringify({ text, model }), {
+            status: 200,
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+          });
+        }
+
+        lastStatus = geminiRes.status;
+        lastError = data;
       }
 
-      const text =
-        data?.candidates?.[0]?.content?.parts?.[0]?.text?.toString()?.trim() || "";
-
-      return new Response(JSON.stringify({ text }), {
-        status: 200,
+      return new Response(JSON.stringify({ error: lastError }), {
+        status: lastStatus,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     } catch (err) {

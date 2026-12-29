@@ -209,30 +209,33 @@ class _AiCoachBodyState extends State<_AiCoachBody> {
                 padding: EdgeInsets.all(6),
                 child: LinearProgressIndicator(color: AppColors.primary),
               ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 6, 12, 16),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _msgCtrl,
-                      textInputAction: TextInputAction.send,
-                      onSubmitted: _send,
-                      decoration: InputDecoration(
-                        hintText: 'اكتب سؤالك للمساعد الذكي...',
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(24)),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.only(left: 12, right: 12, top: 6, bottom: 16),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _msgCtrl,
+                        textInputAction: TextInputAction.send,
+                        onSubmitted: _send,
+                        decoration: InputDecoration(
+                          hintText: 'اكتب سؤالك للمساعد الذكي...',
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(24)),
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  FloatingActionButton.small(
-                    onPressed: () => _send(_msgCtrl.text),
-                    backgroundColor: AppColors.primary,
-                    foregroundColor: Colors.white,
-                    child: const Icon(Icons.send_rounded),
-                  ),
-                ],
+                    const SizedBox(width: 8),
+                    FloatingActionButton.small(
+                      onPressed: () => _send(_msgCtrl.text),
+                      backgroundColor: AppColors.primary,
+                      foregroundColor: Colors.white,
+                      child: const Icon(Icons.send_rounded),
+                    ),
+                  ],
+                ),
               ),
             ),
           ],

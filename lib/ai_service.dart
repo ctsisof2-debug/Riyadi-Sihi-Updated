@@ -22,15 +22,19 @@ class AiFoodResult {
   });
 }
 
+class _AiCallResult {
+  final String? text;
+  final String? error;
+  const _AiCallResult({this.text, this.error});
+}
+
 class AiService {
   static const String _envGeminiKey = String.fromEnvironment('GEMINI_API_KEY');
   static const String _envProxyUrl = String.fromEnvironment('GEMINI_PROXY_URL');
   static const String prefsGeminiKey = 'gemini_api_key';
   static const String prefsProxyUrl = 'gemini_proxy_url';
-  static const String _geminiModel = 'gemini-2.5-flash';
 
-  /// Set your deployed Cloudflare Worker URL here (e.g. https://riyadi-sihi-ai.yourname.workers.dev)
-  /// so every user gets live Gemini 2.5 Flash immediately with ZERO API key setup.
+  /// Official Cloudflare Worker proxy URL — zero API key required on user phones.
   static const String defaultProxyUrl =
       'https://nameless-surf-f8b6.cts-isof2.workers.dev';
 
@@ -41,7 +45,7 @@ class AiService {
       final saved = (prefs.getString(prefsProxyUrl) ?? '').trim();
       if (saved.isNotEmpty) return saved;
     } catch (_) {}
-    return defaultProxyUrl.trim();
+    return defaultProxyUrl;
   }
 
   static Future<String> loadApiKey() async {
@@ -71,88 +75,44 @@ class AiService {
         .trim();
   }
 
-  /// Calls the Cloudflare Worker proxy first (no key needed on user's phone),
-  /// then falls back to direct Google Gemini 2.5 Flash API if user saved a key.
-  static Future<String?> _callGemini({
+  /// Sends HTTP POST directly to the Cloudflare Worker proxy (no API key required).
+  /// Returns exact statusCode/body/exception on failure so errors can be diagnosed immediately.
+  static Future<_AiCallResult> _callGemini({
     required String prompt,
     required String systemInstruction,
     double temperature = 0.4,
     bool jsonOutput = false,
   }) async {
     final proxyUrl = await loadProxyUrl();
-    if (proxyUrl.isNotEmpty) {
-      try {
-        final res = await http
-            .post(
-              Uri.parse(proxyUrl),
-              headers: const {'Content-Type': 'application/json'},
-              body: jsonEncode({
-                'prompt': prompt,
-                'systemInstruction': systemInstruction,
-                'temperature': temperature,
-                'jsonOutput': jsonOutput,
-              }),
-            )
-            .timeout(const Duration(seconds: 25));
-        if (res.statusCode == 200) {
-          final data =
-              jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
-          final text = data['text']?.toString();
-          if (text != null && text.trim().isNotEmpty) return text.trim();
-        }
-      } catch (_) {}
-    }
-
-    final key = await loadApiKey();
-    if (key.isEmpty) return null;
-
     try {
-      final uri = Uri.parse(
-        'https://generativelanguage.googleapis.com/v1beta/models/$_geminiModel:generateContent?key=$key',
-      );
-      final generationConfig = <String, dynamic>{
-        'temperature': temperature,
-        'maxOutputTokens': 1024,
-      };
-      if (jsonOutput) {
-        generationConfig['responseMimeType'] = 'application/json';
-      }
-
       final res = await http
           .post(
-            uri,
+            Uri.parse(proxyUrl),
             headers: const {'Content-Type': 'application/json'},
             body: jsonEncode({
-              'systemInstruction': {
-                'parts': [
-                  {'text': systemInstruction}
-                ]
-              },
-              'contents': [
-                {
-                  'role': 'user',
-                  'parts': [
-                    {'text': prompt}
-                  ]
-                }
-              ],
-              'generationConfig': generationConfig,
+              'prompt': prompt,
+              'systemInstruction': systemInstruction,
+              'temperature': temperature,
+              'jsonOutput': jsonOutput,
             }),
           )
           .timeout(const Duration(seconds: 25));
 
+      final bodyText = utf8.decode(res.bodyBytes).trim();
       if (res.statusCode == 200) {
-        final data =
-            jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
-        final candidates = data['candidates'] as List?;
-        if (candidates != null && candidates.isNotEmpty) {
-          final text = candidates.first['content']?['parts']?.first?['text']
-              ?.toString();
-          if (text != null && text.trim().isNotEmpty) return text.trim();
+        final data = jsonDecode(bodyText) as Map<String, dynamic>;
+        final text = data['text']?.toString();
+        if (text != null && text.trim().isNotEmpty) {
+          return _AiCallResult(text: text.trim());
         }
+        return _AiCallResult(error: 'HTTP 200 لكن الرد فارغ: $bodyText');
       }
-    } catch (_) {}
-    return null;
+      return _AiCallResult(
+        error: 'HTTP ${res.statusCode}: $bodyText',
+      );
+    } catch (e) {
+      return _AiCallResult(error: 'خطأ اتصال: $e');
+    }
   }
 
   static const String _nutritionSystemInstruction = '''
@@ -170,9 +130,8 @@ class AiService {
 }
 ''';
 
-  /// Live online clinical calorie & macro analysis via Gemini 2.5 Flash.
-  /// Sums total calories/protein/carbs/fats in Dart from the returned items array
-  /// so totalCalories == sum(items.calories) is mathematically guaranteed 100%.
+  /// Live online clinical calorie & macro analysis via Cloudflare Worker (Gemini).
+  /// Sums total calories/protein/carbs/fats in Dart from items array so total == sum 100%.
   static Future<AiFoodResult> analyzeMealOnline(String query) async {
     final cleanQuery = query.trim();
     if (cleanQuery.isEmpty) {
@@ -188,28 +147,14 @@ class AiService {
       );
     }
 
-    final proxyUrl = await loadProxyUrl();
-    final key = await loadApiKey();
-    if (proxyUrl.isEmpty && key.isEmpty) {
-      return AiFoodResult(
-        name: cleanQuery,
-        calories: 0,
-        protein: 0,
-        carbs: 0,
-        fat: 0,
-        breakdown:
-            '⚠️ لم يتم إضافة مفتاح Google Gemini API بعد.\nاذهب إلى شاشة الإعدادات → بطاقة "مفتاح الذكاء الاصطناعي الحقيقي (Google Gemini API Key)" وأضف مفتاحك المجاني من aistudio.google.com/apikey.',
-        fromInternet: false,
-      );
-    }
-
-    final raw = await _callGemini(
+    final result = await _callGemini(
       prompt: 'الوجبة كما كتبها المستخدم بعفوية: $cleanQuery',
       systemInstruction: _nutritionSystemInstruction,
       temperature: 0.15,
       jsonOutput: true,
     );
 
+    final raw = result.text;
     if (raw != null) {
       try {
         final start = raw.indexOf('{');
@@ -227,17 +172,24 @@ class AiService {
 
           for (final entry in itemsList) {
             if (entry is Map) {
-              final itemName = (entry['name'] ?? entry['item'] ?? '').toString().trim();
-              final ic = ((entry['calories'] as num?)?.round() ?? 0).clamp(0, 3500);
-              final ip = ((entry['protein'] as num?)?.round() ?? 0).clamp(0, 300);
-              final icb = ((entry['carbs'] as num?)?.round() ?? 0).clamp(0, 500);
-              final ift = (((entry['fats'] ?? entry['fat']) as num?)?.round() ?? 0).clamp(0, 250);
+              final itemName =
+                  (entry['name'] ?? entry['item'] ?? '').toString().trim();
+              final ic =
+                  ((entry['calories'] as num?)?.round() ?? 0).clamp(0, 3500);
+              final ip =
+                  ((entry['protein'] as num?)?.round() ?? 0).clamp(0, 300);
+              final icb =
+                  ((entry['carbs'] as num?)?.round() ?? 0).clamp(0, 500);
+              final ift = (((entry['fats'] ?? entry['fat']) as num?)?.round() ??
+                      0)
+                  .clamp(0, 250);
               if (itemName.isNotEmpty && ic > 0) {
                 totalCalories += ic;
                 totalProtein += ip;
                 totalCarbs += icb;
                 totalFats += ift;
-                lines.add('• $itemName: $ic سعرة (بروتين ${ip}غ، كارب ${icb}غ، دهون ${ift}غ)');
+                lines.add(
+                    '• $itemName: $ic سعرة (بروتين ${ip}غ، كارب ${icb}غ، دهون ${ift}غ)');
               }
             }
           }
@@ -245,7 +197,7 @@ class AiService {
           if (totalCalories > 0) {
             final tip = (data['tip'] ?? '').toString().trim();
             final buffer = StringBuffer();
-            buffer.writeln('تفصيل السعرات من Gemini 2.5 Flash (المجموع مطابق 100%):');
+            buffer.writeln('تفصيل السعرات (المجموع مطابق 100%):');
             for (final l in lines) {
               buffer.writeln(l);
             }
@@ -267,7 +219,17 @@ class AiService {
             );
           }
         }
-      } catch (_) {}
+      } catch (e) {
+        return AiFoodResult(
+          name: cleanQuery,
+          calories: 0,
+          protein: 0,
+          carbs: 0,
+          fat: 0,
+          breakdown: '⚠️ خطأ في تحليل رد الذكاء الاصطناعي: $e\nالرد الخام: $raw',
+          fromInternet: false,
+        );
+      }
     }
 
     return AiFoodResult(
@@ -276,8 +238,7 @@ class AiService {
       protein: 0,
       carbs: 0,
       fat: 0,
-      breakdown:
-          '⚠️ تعذّر الاتصال بمحرك Google Gemini 2.5 Flash حالياً.\nتأكد من اتصال الإنترنت وصحة مفتاح API في الإعدادات وحاول مرة أخرى.',
+      breakdown: '⚠️ تعذّر الاتصال بالوسيط السحابي:\n${result.error ?? 'خطأ غير معروف'}',
       fromInternet: false,
     );
   }
@@ -322,19 +283,11 @@ class AiService {
     return null;
   }
 
-  /// Live online AI Coach via Google Gemini 2.5 Flash with full user context in systemInstruction.
+  /// Live online AI Coach via Cloudflare Worker (Gemini) — no API key required on phone.
   static Future<String> askCoach({
     required String prompt,
     required String contextSummary,
   }) async {
-    final proxyUrl = await loadProxyUrl();
-    final key = await loadApiKey();
-    if (proxyUrl.isEmpty && key.isEmpty) {
-      return '⚠️ لم يتم إضافة مفتاح Google Gemini API بعد.\n'
-          'افتح الإعدادات → بطاقة "مفتاح الذكاء الاصطناعي الحقيقي (Google Gemini API Key)"، '
-          'وأدخل مفتاحك المجاني من aistudio.google.com/apikey لتفعيل المساعد الذكي الحقيقي.';
-    }
-
     final systemInstruction = '''
 أنت كابتن لياقة وأخصائي تغذية بشري ذكي وودود في تطبيق "برنامج رياضي صحي" (تصميم وتطوير م. هيثم طاهر حبيب).
 البيانات الحية للمستخدم الآن:
@@ -347,16 +300,15 @@ $contextSummary
 4. لا تستخدم قوالب آلية مكررة أبداً، وتجنب رموز النجمات وعلامات الماركداون المبعثرة.
 ''';
 
-    final live = await _callGemini(
+    final result = await _callGemini(
       prompt: prompt,
       systemInstruction: systemInstruction,
       temperature: 0.7,
     );
 
-    if (live != null && live.trim().isNotEmpty) {
-      return _cleanArabicText(live);
+    if (result.text != null && result.text!.trim().isNotEmpty) {
+      return _cleanArabicText(result.text!);
     }
-    return '⚠️ تعذّر الاتصال بمحرك Google Gemini 2.5 Flash حالياً.\n'
-        'تأكد من اتصال الإنترنت وصحة مفتاح API في الإعدادات وحاول مرة أخرى.';
+    return '⚠️ تعذّر الاتصال بالوسيط السحابي:\n${result.error ?? 'خطأ غير معروف'}';
   }
 }
