@@ -63,7 +63,7 @@ class _SmartScaleSheetBodyState extends State<_SmartScaleSheetBody> {
           color: bg,
           borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
         ),
-        padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 40),
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,

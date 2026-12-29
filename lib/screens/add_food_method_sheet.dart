@@ -48,7 +48,7 @@ Future<void> showAddFoodMethodSheet(
         color: Theme.of(ctx).cardColor,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
       ),
-      padding: const EdgeInsets.fromLTRB(20, 14, 20, 26),
+      padding: const EdgeInsets.fromLTRB(20, 14, 20, 40),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -246,7 +246,7 @@ class _PhotoFoodSheetBodyState extends State<_PhotoFoodSheetBody> {
           color: Theme.of(context).cardColor,
           borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
         ),
-        padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 40),
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,

@@ -203,7 +203,7 @@ class _AddWorkoutSheetState extends State<AddWorkoutSheet> {
     return Scaffold(
       appBar: AppBar(title: const Text('إضافة تمرين جديد')),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 40),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

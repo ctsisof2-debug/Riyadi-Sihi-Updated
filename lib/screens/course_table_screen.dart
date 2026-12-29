@@ -402,7 +402,7 @@ class _CourseDayDetailPageState extends State<CourseDayDetailPage> {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
               child: Row(
                 children: [
                   Expanded(
