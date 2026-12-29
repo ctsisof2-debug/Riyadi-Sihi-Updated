@@ -75,14 +75,68 @@ class AiService {
         .trim();
   }
 
-  /// Sends HTTP POST directly to the Cloudflare Worker proxy (no API key required).
-  /// Returns exact statusCode/body/exception on failure so errors can be diagnosed immediately.
+  /// Calls Google Gemini 2.5 Flash directly if the user saved an API key in Settings,
+  /// otherwise calls the official Cloudflare Worker proxy (no key required on phone).
   static Future<_AiCallResult> _callGemini({
     required String prompt,
     required String systemInstruction,
     double temperature = 0.4,
     bool jsonOutput = false,
   }) async {
+    final apiKey = await loadApiKey();
+    if (apiKey.isNotEmpty) {
+      try {
+        final uri = Uri.parse(
+          'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey',
+        );
+        final generationConfig = <String, dynamic>{
+          'temperature': temperature,
+          'maxOutputTokens': 1024,
+        };
+        if (jsonOutput) {
+          generationConfig['responseMimeType'] = 'application/json';
+        }
+        final res = await http
+            .post(
+              uri,
+              headers: const {'Content-Type': 'application/json'},
+              body: jsonEncode({
+                'systemInstruction': {
+                  'parts': [
+                    {'text': systemInstruction}
+                  ]
+                },
+                'contents': [
+                  {
+                    'role': 'user',
+                    'parts': [
+                      {'text': prompt}
+                    ]
+                  }
+                ],
+                'generationConfig': generationConfig,
+              }),
+            )
+            .timeout(const Duration(seconds: 25));
+        final bodyText = utf8.decode(res.bodyBytes).trim();
+        if (res.statusCode == 200) {
+          final data = jsonDecode(bodyText) as Map<String, dynamic>;
+          final candidates = data['candidates'] as List?;
+          if (candidates != null && candidates.isNotEmpty) {
+            final text = candidates.first['content']?['parts']?.first?['text']
+                ?.toString();
+            if (text != null && text.trim().isNotEmpty) {
+              return _AiCallResult(text: text.trim());
+            }
+          }
+          return _AiCallResult(error: 'HTTP 200 لكن الرد فارغ: $bodyText');
+        }
+        return _AiCallResult(error: 'HTTP ${res.statusCode}: $bodyText');
+      } catch (e) {
+        return _AiCallResult(error: 'خطأ اتصال: $e');
+      }
+    }
+
     final proxyUrl = await loadProxyUrl();
     try {
       final res = await http
