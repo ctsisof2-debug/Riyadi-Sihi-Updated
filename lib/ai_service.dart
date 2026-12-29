@@ -24,8 +24,24 @@ class AiFoodResult {
 
 class AiService {
   static const String _envGeminiKey = String.fromEnvironment('GEMINI_API_KEY');
+  static const String _envProxyUrl = String.fromEnvironment('GEMINI_PROXY_URL');
   static const String prefsGeminiKey = 'gemini_api_key';
+  static const String prefsProxyUrl = 'gemini_proxy_url';
   static const String _geminiModel = 'gemini-2.5-flash';
+
+  /// Set your deployed Cloudflare Worker URL here (e.g. https://riyadi-sihi-ai.yourname.workers.dev)
+  /// so every user gets live Gemini 2.5 Flash immediately with ZERO API key setup.
+  static const String defaultProxyUrl = '';
+
+  static Future<String> loadProxyUrl() async {
+    if (_envProxyUrl.trim().isNotEmpty) return _envProxyUrl.trim();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = (prefs.getString(prefsProxyUrl) ?? '').trim();
+      if (saved.isNotEmpty) return saved;
+    } catch (_) {}
+    return defaultProxyUrl.trim();
+  }
 
   static Future<String> loadApiKey() async {
     if (_envGeminiKey.trim().isNotEmpty) return _envGeminiKey.trim();
@@ -54,13 +70,38 @@ class AiService {
         .trim();
   }
 
-  /// Direct online call to official Google Gemini 2.5 Flash API.
+  /// Calls the Cloudflare Worker proxy first (no key needed on user's phone),
+  /// then falls back to direct Google Gemini 2.5 Flash API if user saved a key.
   static Future<String?> _callGemini({
     required String prompt,
     required String systemInstruction,
     double temperature = 0.4,
     bool jsonOutput = false,
   }) async {
+    final proxyUrl = await loadProxyUrl();
+    if (proxyUrl.isNotEmpty) {
+      try {
+        final res = await http
+            .post(
+              Uri.parse(proxyUrl),
+              headers: const {'Content-Type': 'application/json'},
+              body: jsonEncode({
+                'prompt': prompt,
+                'systemInstruction': systemInstruction,
+                'temperature': temperature,
+                'jsonOutput': jsonOutput,
+              }),
+            )
+            .timeout(const Duration(seconds: 25));
+        if (res.statusCode == 200) {
+          final data =
+              jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+          final text = data['text']?.toString();
+          if (text != null && text.trim().isNotEmpty) return text.trim();
+        }
+      } catch (_) {}
+    }
+
     final key = await loadApiKey();
     if (key.isEmpty) return null;
 
@@ -146,8 +187,9 @@ class AiService {
       );
     }
 
+    final proxyUrl = await loadProxyUrl();
     final key = await loadApiKey();
-    if (key.isEmpty) {
+    if (proxyUrl.isEmpty && key.isEmpty) {
       return AiFoodResult(
         name: cleanQuery,
         calories: 0,
@@ -284,8 +326,9 @@ class AiService {
     required String prompt,
     required String contextSummary,
   }) async {
+    final proxyUrl = await loadProxyUrl();
     final key = await loadApiKey();
-    if (key.isEmpty) {
+    if (proxyUrl.isEmpty && key.isEmpty) {
       return '⚠️ لم يتم إضافة مفتاح Google Gemini API بعد.\n'
           'افتح الإعدادات → بطاقة "مفتاح الذكاء الاصطناعي الحقيقي (Google Gemini API Key)"، '
           'وأدخل مفتاحك المجاني من aistudio.google.com/apikey لتفعيل المساعد الذكي الحقيقي.';
