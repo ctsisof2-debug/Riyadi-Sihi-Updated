@@ -451,7 +451,42 @@ Future<void> showManualMealDialog(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'اسم الوجبة')),
+            TextField(
+              controller: nameCtrl,
+              maxLines: 2,
+              minLines: 1,
+              decoration: const InputDecoration(
+                labelText: 'اكتب نوع الوجبة بعفوية (أي وصف أو لهجة)',
+                hintText: 'مثلاً: تمن ومرگة فاصوليا ماعون وكاسة لبن',
+              ),
+            ),
+            const SizedBox(height: 6),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: () async {
+                  final text = nameCtrl.text.trim();
+                  if (text.isEmpty) return;
+                  final res = await AiService.analyzeMealOnline(text);
+                  if (!ctx.mounted) return;
+                  if (res.calories > 0) {
+                    calCtrl.text = res.calories.toString();
+                    pCtrl.text = res.protein.toString();
+                    cCtrl.text = res.carbs.toString();
+                    fCtrl.text = res.fat.toString();
+                    ScaffoldMessenger.of(ctx).showSnackBar(
+                      SnackBar(content: Text('تم حساب السعرات بدقة: ${res.calories} سعرة ✓')),
+                    );
+                  } else {
+                    ScaffoldMessenger.of(ctx).showSnackBar(
+                      SnackBar(content: Text(res.breakdown)),
+                    );
+                  }
+                },
+                icon: const Icon(Icons.auto_awesome_rounded, size: 18),
+                label: const Text('احسب السعرات تلقائياً من كلامك ✨'),
+              ),
+            ),
             TextField(controller: calCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'السعرات الحرارية')),
             TextField(controller: pCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'البروتين (غ)')),
             TextField(controller: cCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'الكارب (غ)')),

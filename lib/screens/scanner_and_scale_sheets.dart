@@ -117,7 +117,7 @@ class _SmartScaleSheetBodyState extends State<_SmartScaleSheetBody> {
                 controller: _queryCtrl,
                 maxLines: 2,
                 decoration: InputDecoration(
-                  hintText: 'مثال: صحن تمن مع صدر دجاج مشوي وسلطة خضار...',
+                  hintText: 'اكتب أي شي أكلته بطريقتك العفوية... مثلاً: بيضة سلق وصمونة وشوربة عدس جفجير ونص',
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
                   prefixIcon: const Icon(Icons.restaurant_rounded),
                 ),
